@@ -15,8 +15,7 @@ import {
   Pressable,
   ActivityIndicator,
   Animated,
-  Dimensions,
-  StyleSheet
+  Dimensions
 } from 'react-native';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import {
@@ -48,6 +47,9 @@ import { Fonts, TextStyles } from '../../../constants/Fonts';
 import { scaleSize, verticalScale } from '../../../utiles/common';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuthStore } from '../../../stores/useAuthStore';
+import { useChatStore } from '../../../stores/useChatStore';
+import { useUnreadStore } from '../../../stores/useUnreadstore';
+
 const DEFAULT_PROFILE='https://assets.grok.com/users/8c354dfe-946c-4a32-b2de-5cb3a8ab9776/generated/h4epnwdFODX6hW0L/image.jpg';
 
 // Updated WhatsApp-like dark theme colors
@@ -83,23 +85,118 @@ const COLORS = {
 const { width } = Dimensions.get('window');
 const SECRET_KEY = "kliq-secure-messaging-2024";
 
+// Skeleton Loading Component
+const SkeletonLoader = () => {
+  return (
+    <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      {/* Header Skeleton */}
+      <View style={{
+        backgroundColor: COLORS.headerBg,
+        paddingTop: verticalScale(60),
+        paddingBottom: verticalScale(20),
+        paddingHorizontal: scaleSize(20),
+        borderBottomWidth: 1,
+        borderBottomColor: COLORS.separator,
+      }}>
+        <View style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}>
+          <View style={{
+            width: scaleSize(120),
+            height: scaleSize(34),
+            backgroundColor: COLORS.inputBg,
+            borderRadius: scaleSize(8),
+          }} />
+          <View style={{
+            width: scaleSize(50),
+            height: scaleSize(50),
+            borderRadius: scaleSize(25),
+            backgroundColor: COLORS.inputBg,
+          }} />
+        </View>
+      </View>
+
+      {/* Chat List Skeleton */}
+      <View style={{ paddingTop: verticalScale(8), paddingBottom: verticalScale(100) }}>
+        {[1, 2, 3, 4, 5].map((item) => (
+          <View key={item} style={{
+            backgroundColor: COLORS.background,
+            paddingVertical: verticalScale(16),
+            paddingHorizontal: scaleSize(20),
+            marginHorizontal: scaleSize(4),
+            marginVertical: verticalScale(2),
+            borderRadius: scaleSize(12),
+            minHeight: verticalScale(80),
+            flexDirection: 'row',
+            alignItems: 'center',
+          }}>
+            <View style={{
+              width: scaleSize(56),
+              height: scaleSize(56),
+              borderRadius: scaleSize(28),
+              backgroundColor: COLORS.inputBg,
+              marginRight: scaleSize(16),
+            }} />
+            
+            <View style={{ flex: 1 }}>
+              <View style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: verticalScale(6),
+              }}>
+                <View style={{
+                  width: scaleSize(120),
+                  height: scaleSize(20),
+                  backgroundColor: COLORS.inputBg,
+                  borderRadius: scaleSize(4),
+                }} />
+                <View style={{
+                  width: scaleSize(50),
+                  height: scaleSize(16),
+                  backgroundColor: COLORS.inputBg,
+                  borderRadius: scaleSize(4),
+                }} />
+              </View>
+              
+              <View style={{
+                width: scaleSize(200),
+                height: scaleSize(16),
+                backgroundColor: COLORS.inputBg,
+                borderRadius: scaleSize(4),
+              }} />
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+};
+
 export default function ChatList() {
   const { user, isAuthenticated } = useAuthStore();
-  // const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [chats, setChats] = useState([]);
+  const { initializeUnreadCounts, getUnreadCount, cleanup: cleanupUnread, clearUnreadCount } = useUnreadStore();
+  
+  const { 
+    chats, 
+    loading, 
+    error, 
+    fetchChats, 
+    deleteChat, 
+    initializeMetadata,
+    cleanup 
+  } = useChatStore();
+  
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedChat, setSelectedChat] = useState(null);
-  const [error, setError] = useState(null);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
-  const [showGroupModal, setShowGroupModal] = useState(false);
-  const [unreadCounts, setUnreadCounts] = useState({});
   const mounted = useRef(true);
   const searchTimeout = useRef(null);
-  const chatsUnsubscribe = useRef(null);
 
   // Universal safe navigation
   const { safeNavigate, safeBack } = useSafeNavigation({
@@ -108,45 +205,6 @@ export default function ChatList() {
     ],
     onCleanup: () => {}
   });
-
-  // Fetch user from supabase.auth.getUser() on mount
-  useEffect(() => {
-    let isMounted = true;
-    async function fetchUser() {
-      setLoading(true);
-      try {
-        const { data: { user: supaUser }, error } = await supabase.auth.getUser();
-        if (error) throw error;
-        if (isMounted) setUser(supaUser);
-      } catch (err) {
-        if (isMounted) setUser(null);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-    fetchUser();
-    return () => { isMounted = false; };
-  }, []);
-
-  // Early return/loading UI
-
-
-  // chats.js (unread count retrieval)
-  useEffect(() => {
-    if (!user?.id) return;
-    // console.log("user",user);
-    const q = query(
-      collection(db, "unreadCounts", user?.id, "senders")
-    );
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const counts = {};
-      snapshot.docs.forEach((doc) => {
-        counts[doc.id] = doc.data().count;
-      });
-      setUnreadCounts(counts);
-    });
-    return () => unsubscribe();
-  }, [user?.id]);
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener(
@@ -163,10 +221,27 @@ export default function ChatList() {
     return () => {
       mounted.current = false;
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
-      if (chatsUnsubscribe.current) chatsUnsubscribe.current();
       backHandler.remove();
     };
   }, [searchQuery]);
+
+  useEffect(() => {
+    if (user?.id) {
+    initializeMetadata(user.id);
+      fetchChats(user.id);
+    }
+    
+    return () => cleanup();
+  }, [user?.id, initializeMetadata, fetchChats, cleanup]);
+
+  // Initialize unread counts when user is available
+  useEffect(() => {
+    if (user?.id) {
+      initializeUnreadCounts(user.id);
+    }
+    
+    return () => cleanupUnread();
+  }, [user?.id, initializeUnreadCounts, cleanupUnread]);
 
   const getOtherParticipantId = useCallback((participants = [], currentUserId) => {
     if (!Array.isArray(participants) || participants.length < 2) return null;
@@ -174,7 +249,7 @@ export default function ChatList() {
   }, []);
 
   const fetchUserDetails = async (userId) => {
-    try {
+    try { 
       const { data, error } = await supabase
         .from('users')
         .select('*')
@@ -227,99 +302,6 @@ export default function ChatList() {
     }
   };
 
-  const loadChats = useCallback(async () => {
-    try {
-      setLoading(true);
-      console.log("user",user);
-      if (!user?.id) {
-        throw new Error('User not authenticated');
-      }
-
-      const chatsQuery = query(
-        collection(db, 'chats'),
-        where('participants', 'array-contains', user.id)
-      );
-      
-      chatsUnsubscribe.current = onSnapshot(chatsQuery, async (snapshot) => {
-        try {
-          console.log(`📥 Chat listener triggered - ${snapshot.docs.length} chats found`);
-          
-          
-          const chatPromises = snapshot.docs.map(async (doc) => {
-            const chatData = doc.data();
-            if (chatData.type === CHAT_TYPES.GROUP) {
-              return {
-                id: doc.id,
-                ...chatData,
-                isGroup: true,
-                lastMessageTime: chatData.lastMessageTime || chatData.createdAt || new Date()
-              };
-            }
-            const otherUserId = getOtherParticipantId(chatData.participants, user.id);
-            if (!otherUserId) return null;
-
-            const userDetails = await fetchUserDetails(otherUserId);
-            
-            return {
-              id: doc.id,
-              ...chatData,
-              recipient: userDetails,
-              recipientId: otherUserId,
-              unreadCount: chatData.unreadCount || 0,
-              lastMessageTime: chatData.lastMessageTime || chatData.createdAt || new Date()
-            };
-          });
-
-          const populatedChats = (await Promise.all(chatPromises)).filter(Boolean);
-          
-          populatedChats.sort((a, b) => {
-            const timeA = a.lastMessageTime?.toDate?.() || a.lastMessageTime || new Date(0);
-            const timeB = b.lastMessageTime?.toDate?.() || b.lastMessageTime || new Date(0);
-            return timeB - timeA;
-          });
-          
-          console.log(`✅ Loaded ${populatedChats.length} chats successfully`);
-          setChats(populatedChats);
-          if (mounted.current) {
-            setError(null);
-          }
-        } catch (err) {
-          if (mounted.current) {
-            console.error("Error loading chat details:", err);
-            setError('Failed to load chat details');
-          }
-        } finally {
-          if (mounted.current) {
-            setLoading(false);
-          }
-        }
-      }, (err) => {
-        console.error("Firestore listener error:", err);
-        if (mounted.current) {
-          setError('Error listening to chat updates');
-          setLoading(false);
-        }
-      });
-      
-    } catch (error) {
-      networkErrorHandler.showErrorToUser(error);
-      if (mounted.current) {
-        setError('Failed to initialize chat list');
-        setLoading(false);
-      }
-    }
-  }, [getOtherParticipantId, user?.id]);
-
-  useEffect(() => {
-    loadChats();
-    InteractionManager.runAfterInteractions(() => {});
-    return () => {
-      if (chatsUnsubscribe.current) {
-        chatsUnsubscribe.current();
-      }
-    };
-  }, [loadChats]);
-
   const handleSearch = useCallback(async (queryText) => {
     if (!queryText.trim() || !user?.id) {
       setSearchResults([]);
@@ -329,8 +311,6 @@ export default function ChatList() {
 
     setSearching(true);
     try {
-      console.log('🔍 Searching for users with query:', queryText);
-      
       const { data: usersData, error } = await supabase
         .from('users')
         .select(`
@@ -352,8 +332,6 @@ export default function ChatList() {
         return;
       }
 
-      console.log(`✅ Found ${usersData?.length || 0} users matching "${queryText}"`);
-      
       const transformedUsers = usersData?.map(userData => ({
         id: userData.id,
         userId: userData.id,
@@ -368,11 +346,10 @@ export default function ChatList() {
         branch: userData.branch,
         passout_year: userData.passout_year,
         bio: userData.bio,
-        about: userData.bio
+        about: userData.bio,
       })) || [];
 
       setSearchResults(transformedUsers);
-      console.log('Search results set:', transformedUsers.length);
       
     } catch (error) {
       networkErrorHandler.showErrorToUser(error);
@@ -400,28 +377,11 @@ export default function ChatList() {
     };
   }, [searchQuery, handleSearch]);
 
-  const deleteChat = async (chatId) => {
-    try {
-      setLoading(true);
-      
-      if (!chatId) {
-        throw new Error("Invalid chatId");
-      }
-  
-      const messagesRef = collection(db, 'chats', chatId, 'messages');
-      const messagesSnapshot = await getDocs(messagesRef);
-      await Promise.all(messagesSnapshot.docs.map(doc => deleteDoc(doc.ref)));
-  
-      await deleteDoc(doc(db, 'chats', chatId));
-  
+  const handleDeleteChat = async (chatId) => {
+    if (user?.id) {
+      await deleteChat(user.id, chatId);
       setShowDeleteModal(false);
       setSelectedChat(null);
-      Alert.alert('Success', 'Chat deleted successfully');
-    } catch (error) {
-      networkErrorHandler.showErrorToUser(error);
-      Alert.alert('Error', 'Failed to delete chat');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -452,8 +412,6 @@ export default function ChatList() {
           }
         });
       } else {
-        console.log('🔥 Creating new chat with recipient:', recipientId);
-        
         const newChatData = {
           participants: [user.id, recipientId],
           createdAt: serverTimestamp(),
@@ -465,8 +423,6 @@ export default function ChatList() {
         };
 
         const newChatRef = await addDoc(chatsRef, newChatData);
-        
-        console.log('✅ New chat created successfully:', newChatRef.id);
 
         router.push({
           pathname: '/(root)/[chatRoom]',
@@ -475,17 +431,13 @@ export default function ChatList() {
             recipientId 
           }
         });
-        
-        setTimeout(() => {
-          loadChats();
-        }, 500);
       }
       setSearchQuery('');
     } catch (error) {
       networkErrorHandler.showErrorToUser(error);
       Alert.alert('Error', 'Failed to navigate to chat');
     }
-  }, [user.id, loadChats]);
+  }, [user?.id]);
 
   const handleChatNavigation = useCallback(async (recipientId) => {
     try {
@@ -506,6 +458,9 @@ export default function ChatList() {
       );
 
       if (existingChat) {
+        // Clear unread count before navigating
+        await clearUnreadCount(user.id, existingChat.id);
+        
         router.push({
           pathname: '/(root)/[chatRoom]',
           params: { 
@@ -534,7 +489,7 @@ export default function ChatList() {
       networkErrorHandler.showErrorToUser(error);
       Alert.alert('Error', 'Failed to navigate to chat');
     }
-  }, [user.id]);
+  }, [user?.id, clearUnreadCount]);
 
   const formatTime = (timestamp) => {
     if (!timestamp) return '';
@@ -581,7 +536,6 @@ export default function ChatList() {
             style={{
               position: 'absolute',
               right: 10,
-              // bottom: 10,
               width: 50,
               height: 50,
               borderRadius: 30,
@@ -599,57 +553,9 @@ export default function ChatList() {
           >
             <Ionicons name="create-outline" size={32} color="#fff" />
           </TouchableOpacity>
-        {/* Remove the New Chat button from the header */}
       </View>
     </View>
   );
-
-  // const SearchBar = () => (
-  //   <View style={{
-  //     backgroundColor: COLORS.background,
-  //     paddingHorizontal: scaleSize(20),
-  //     paddingVertical: verticalScale(16),
-  //   }}>
-  //     <View style={{
-  //       flexDirection: 'row',
-  //       alignItems: 'center',
-  //       backgroundColor: COLORS.searchBackground,
-  //       borderRadius: scaleSize(16),
-  //       paddingHorizontal: scaleSize(16),
-  //       paddingVertical: verticalScale(12),
-  //       borderWidth: 1,
-  //       borderColor: COLORS.border,
-  //       shadowColor: COLORS.shadow,
-  //       shadowOffset: { width: 0, height: 1 },
-  //       shadowOpacity: 1,
-  //       shadowRadius: scaleSize(2),
-  //       elevation: 1,
-  //     }}>
-  //       <Ionicons name="search-outline" size={scaleSize(20)} color={COLORS.textSecondary} />
-  //       <TextInput
-  //         style={{
-  //           flex: 1,
-  //           marginLeft: scaleSize(12),
-  //           fontSize: scaleSize(16),
-  //           color: COLORS.textPrimary,
-  //           fontFamily: 'System',
-  //           letterSpacing: 0.3,
-  //         }}
-  //         placeholder="Search chat..."
-  //         placeholderTextColor={COLORS.textSecondary}
-  //         value={searchQuery}
-  //         onChangeText={setSearchQuery}
-  //       />
-  //       {searching ? (
-  //         <ActivityIndicator size="small" color={COLORS.primary} />
-  //       ) : searchQuery ? (
-  //         <TouchableOpacity onPress={() => setSearchQuery('')}>
-  //           <Ionicons name="close-circle" size={scaleSize(20)} color={COLORS.textSecondary} />
-  //         </TouchableOpacity>
-  //       ) : null}
-  //     </View>
-  //   </View>
-  // );
 
   function handleDecrypt(text) {
     let decryptedText = "";
@@ -673,6 +579,8 @@ export default function ChatList() {
 
   const ChatItem = ({ item }) => {
     const scaleAnim = useRef(new Animated.Value(1)).current;
+    const unreadCount = getUnreadCount(item.id);
+    const hasUnread = unreadCount > 0;
 
     const handlePressIn = () => {
       Animated.spring(scaleAnim, {
@@ -691,8 +599,6 @@ export default function ChatList() {
         bounciness: 4,
       }).start();
     };
-
-    const hasUnread = (unreadCounts[item.recipientId] || 0) >= 1;
 
     return (
       <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
@@ -727,14 +633,14 @@ export default function ChatList() {
               borderWidth: hasUnread ? 2 : 2,
               borderColor: hasUnread ? COLORS.primary : COLORS.accent,
             }}>
-              <Text style={{
+              <AppText style={{
                 color: COLORS.textPrimary,
                 fontSize: scaleSize(20),
                 fontFamily: Fonts.GeneralSans.Bold,
                 letterSpacing: -0.3,
               }}>
                 {item.recipient?.profile_initials || item.recipient?.full_name?.charAt(0) || item.recipient?.fullName?.charAt(0) || 'U'}
-              </Text>
+              </AppText>
             </View>
             {item.recipient?.online && (
               <View style={{
@@ -818,7 +724,7 @@ export default function ChatList() {
                       fontSize: scaleSize(12),
                       fontFamily: Fonts.GeneralSans.Semibold,
                     }}>
-                      {(unreadCounts[item.recipientId] || 0) > 99 ? '99+' : unreadCounts[item.recipientId] || 0}
+                      {unreadCount > 99 ? '99+' : unreadCount}
                     </AppText>
                   </View>
                 )}
@@ -888,7 +794,7 @@ export default function ChatList() {
               <AppText style={{ color: COLORS.textPrimary, fontFamily: Fonts.GeneralSans.Semibold, letterSpacing: 0.3 }}>Cancel</AppText>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => deleteChat(selectedChat?.id)}
+              onPress={() => handleDeleteChat(selectedChat?.id)}
               style={{
                 padding: scaleSize(16),
                 flex: 1,
@@ -905,47 +811,49 @@ export default function ChatList() {
     </Modal>
   );
 
-  useFocusEffect(
-    React.useCallback(() => {
-      let isActive = true;
-      const fetchUser = async () => {
-        const { data: { user: supaUser } } = await supabase.auth.getUser();
-        if (supaUser && isActive) {
-          const { data, error } = await supabase
-            .from('users')
-            .select('*')
-            .eq('id', supaUser.id)
-            .single();
-            console.log("data",data);
-          if (data && isActive) {
-            setUser(data);
-          }
-        }
-      };
-      fetchUser();
-      return () => { isActive = false; };
-    }, [])
+  // Loading state component
+  const LoadingView = () => (
+    <View style={{ 
+      flex: 1, 
+      backgroundColor: COLORS.background, 
+      justifyContent: 'center', 
+      alignItems: 'center' 
+    }}>
+      <View style={{ alignItems: 'center', marginBottom: 24 }}>
+        <AppText style={{ 
+          fontSize: scaleSize(32), 
+          color: '#FFFFFF', 
+          fontFamily: Fonts.GeneralSans.Medium, 
+          marginRight: 2, 
+          letterSpacing: -1 
+        }}>
+          Socialz.
+        </AppText>
+        <AppText style={{ 
+          color: '#A1A1AA', 
+          fontSize: scaleSize(18), 
+          marginTop: 8, 
+          fontFamily: Fonts.GeneralSans.Medium 
+        }}>
+          Loading...
+        </AppText>
+      </View>
+    </View>
   );
+
+  // Show skeleton loader while loading
+  if (loading) {
+    return <SkeletonLoader />;
+  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar barStyle="light-content" />
-      {(!user || !user.id || loading) ? (
-        <View style={{ 
-          flex: 1, 
-          backgroundColor: COLORS.background, 
-          justifyContent: 'center', 
-          alignItems: 'center' 
-        }}>
-          <View style={{ alignItems: 'center', marginBottom: 24 }}>
-            <Text style={{ fontSize: scaleSize(32), color: '#FFFFFF', fontFamily: Fonts.GeneralSans.Medium, marginRight: 2, letterSpacing: -1 }}>Socialz.</Text>
-            <Text style={{ color: '#A1A1AA', fontSize: scaleSize(18), marginTop: 8, fontFamily: Fonts.GeneralSans.Medium }}>Loading...</Text>
-          </View>
-        </View>
+      {(!user || !user.id) ? (
+        <LoadingView />
       ) : (
         <>
           <Header />
-          {/* <SearchBar /> */}
           <FlatList
             data={chats}
             keyExtractor={item => item.id}
@@ -955,7 +863,7 @@ export default function ChatList() {
               paddingBottom: verticalScale(100),
             }}
             refreshing={loading}
-            onRefresh={loadChats}
+            onRefresh={() => user?.id && fetchChats(user.id)}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
               <View style={{
@@ -993,31 +901,6 @@ export default function ChatList() {
               </View>
             }
           />
-
-          {/* Floating Action Button for New Chat */}
-          {/* <TouchableOpacity
-            onPress={() => setShowNewChatModal(true)}
-            style={{
-              position: 'absolute',
-              right: 24,
-              bottom: 80,
-              width: 60,
-              height: 60,
-              borderRadius: 30,
-              backgroundColor: COLORS.primary,
-              justifyContent: 'center',
-              alignItems: 'center',
-              shadowColor: COLORS.primary,
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.3,
-              shadowRadius: 8,
-              elevation: 8,
-              zIndex: 100,
-            }}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="create-outline" size={32} color="#fff" />
-          </TouchableOpacity> */}
 
           <Modal
             visible={showNewChatModal}
@@ -1095,7 +978,7 @@ export default function ChatList() {
                   ) : null}
                 </View>
               </View>
-              
+
               {searching ? (
                 <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
                   <ActivityIndicator size="large" color={COLORS.primary} />

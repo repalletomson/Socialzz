@@ -1,3 +1,167 @@
+// // app/index.js
+// import React, { useEffect, useState, useCallback, useRef } from 'react';
+// import { View, StyleSheet, Text } from 'react-native';
+// import { Redirect } from 'expo-router';
+// import { useAuthStore } from '../stores/useAuthStore';
+// import { useGroupStore } from '../stores/useGroupStore';
+// import { useChatStore } from '../stores/useChatStore';
+// import { AppText } from './_layout';
+
+// const Loader = () => (
+//   <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#000' }}>
+//     <AppText style={{ color: '#fff', fontSize: 32, fontFamily: 'GeneralSans-Bold' }}>Socialz.</AppText>
+//   </View>
+// );
+
+// export default function IndexPage() {
+//   const { isAuthenticated, isProfileComplete, isCollegeSelected, isInitialized, initialize, user } = useAuthStore();
+//   const { initializeGroups, loading: groupLoading, error: groupError } = useGroupStore();
+//   const { 
+//     initializeMetadata, 
+//     fetchChats,
+//     initialized: chatInitialized,
+//     loading: chatLoading,
+//     cleanup: cleanupChats 
+//   } = useChatStore();
+//   const [redirectTo, setRedirectTo] = useState(null);
+//   const [isReady, setIsReady] = useState(false);
+//   const isInitializingGroups = useRef(false);
+//   const isInitializingChat = useRef(false);
+
+//   // Debounced initialization for groups to prevent rapid calls
+//   const debouncedInitializeGroups = useCallback(() => {
+//     if (isInitializingGroups.current || !user?.groups) {
+//       console.log('📱 Skipping group initialization: already running or no groups');
+//       return;
+//     }
+//     isInitializingGroups.current = true;
+//     console.log('📱 Initializing groups for user:', user.id);
+//     initializeGroups(user.groups)
+//       .then(() => {
+//         console.log('📱 Groups initialized successfully');
+//       })
+//       .catch((err) => {
+//         console.error('📱 Group initialization error:', err);
+//       })
+//       .finally(() => {
+//         isInitializingGroups.current = false;
+//       });
+//   }, [user?.groups, initializeGroups]);
+
+//   // Initialize chat metadata and subscriptions
+//   const initializeChat = useCallback(async () => {
+//     if (isInitializingChat.current || !user?.id) {
+//       console.log('💬 Skipping chat initialization: already running or no user');
+//       return;
+//     }
+    
+//     isInitializingChat.current = true;
+//     try {
+//       console.log('💬 Initializing chat data for user:', user.id);
+//       await initializeMetadata(user.id); // Initialize metadata first
+//       fetchChats(user.id); // Set up real-time chat subscription
+//       console.log('💬 Chat system initialized successfully');
+//     } catch (err) {
+//       console.error('💬 Chat initialization error:', err);
+//     } finally {
+//       isInitializingChat.current = false;
+//     }
+//   }, [user?.id, initializeMetadata, fetchChats]);
+
+//   // Cleanup chat subscriptions on unmount
+//   useEffect(() => {
+//     return () => {
+//       cleanupChats();
+//     };
+//   }, [cleanupChats]);
+
+//   // Initialize auth, groups, and chat when component mounts
+//   useEffect(() => {
+//     const initAll = async () => {
+//       try {
+//         console.log('🚀 Initializing all stores...');
+//         await initialize();
+        
+//         if (user?.id) {
+//           // Initialize chat and groups in parallel
+//           await Promise.all([
+//             initializeChat(),
+//             user.groups ? debouncedInitializeGroups() : Promise.resolve()
+//           ]);
+//         }
+        
+//         setIsReady(true);
+//       } catch (error) {
+//         console.error('❌ Initialization failed:', error);
+//         setRedirectTo('/(auth)/welcome');
+//         setIsReady(true);
+//       }
+//     };
+
+//     initAll();
+//   }, [initialize, debouncedInitializeGroups, initializeChat]);
+
+  
+//   // Determine navigation route based on auth state
+//   useEffect(() => {
+//     if (!isInitialized || !isReady) {
+//       console.log('⏳ Waiting for auth initialization...');
+//       return;
+//     }
+
+//     console.log('🔍 Navigation decision - States:', {
+//       isAuthenticated,
+//       isProfileComplete,
+//       isCollegeSelected,
+//       isInitialized,
+//       groupLoading,
+//       chatInitialized,
+//     });
+
+//     // Navigation logic
+//     if (isAuthenticated === false) {
+//       console.log('➡️ Not authenticated, going to welcome');
+//       setRedirectTo('/(auth)/welcome');
+//     } else {
+//       console.log('➡️ Fully authenticated, going to home');
+//       setRedirectTo('/(root)/(tabs)/home');
+//     }
+//   }, [isAuthenticated, isProfileComplete, isCollegeSelected, isInitialized, isReady, groupLoading, chatInitialized]);
+
+//   // Show loader while determining navigation or stores are loading
+//   if (!isInitialized || !isReady || !redirectTo || groupLoading || !chatInitialized || chatLoading) {
+//     return <Loader />;
+//   }
+
+//   // Handle initialization errors
+//   if (groupError) {
+//     return (
+//       <View style={styles.wrapper}>
+//         <Text style={styles.text}>Error loading data: {groupError}</Text>
+//         <Text style={[styles.text, { fontSize: 16, marginTop: 16 }]}>Please try again later.</Text>
+//       </View>
+//     );
+//   }
+
+//   console.log('🎯 Redirecting to:', redirectTo);
+//   return <Redirect href={redirectTo} />;
+// }
+
+// const styles = StyleSheet.create({
+//   wrapper: {
+//     alignItems: 'center',
+//     justifyContent: 'center',
+//     flex: 1,
+//     backgroundColor: '#000',
+//   },
+//   text: {
+//     fontSize: 20,
+//     fontWeight: 'bold',
+//     color: '#fff',
+//     fontFamily: 'GeneralSans-Bold',
+//   },
+// });
+
 // // // import React from 'react';
 // // // import { Redirect } from 'expo-router';
 

@@ -94,6 +94,7 @@
     "react-native-gifted-chat": "^2.6.5",
     "react-native-imaged-carousel-card": "^0.1.1",
     "react-native-linear-gradient": "^2.8.3",
+    "react-native-mmkv": "^3.3.0",
     "react-native-modal": "^14.0.0-rc.1",
     "react-native-pager-view": "6.5.1",
     "react-native-parsed-text": "^0.0.22",

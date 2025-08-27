@@ -87,7 +87,7 @@ export default function EnhancedHome() {
         setIsModalVisible(false);
       }
     }
-  });
+  }); 
 
   useEffect(() => {
     isMounted.current = true;

@@ -23,6 +23,7 @@ import {
 } from 'react-native-gesture-handler';
 import { AES, enc } from 'react-native-crypto-js';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUnreadStore } from '../../stores/useUnreadstore';
 import networkErrorHandler from '../../utiles/networkErrorHandler';
 import ParsedText from 'react-native-parsed-text';
 // import Clipboard from 'expo-clipboard';
@@ -253,6 +254,7 @@ export default function ChatRoom() {
   const [selectedMessage, setSelectedMessage] = useState(null);
   const [hasBlockedMe, setHasBlockedMe] = useState(false);
   const [recipientExists, setRecipientExists] = useState(true);
+  const { incrementUnreadCount, clearUnreadCount } = useUnreadStore();
 
   const currentUserId = user?.id;
 
@@ -527,7 +529,7 @@ export default function ChatRoom() {
   const handleSendMessage = async () => {
     if (!messageText.trim() || !currentUserId) return;
     if (isBlocked || hasBlockedMe) {
-      Alert.alert('Blocked', 'You cannot send messages to this user.');
+      Alert.alert('Cannot send message', 'Unable to send messages in this chat');
       return;
     }
     
@@ -559,6 +561,9 @@ export default function ChatRoom() {
         lastSender: currentUserId
       });
 
+      // After successfully sending the message, increment unread count for recipient
+      await incrementUnreadCount(recipientId, chatId);
+      
       setTimeout(() => {
         scrollToBottom();
       }, 100);

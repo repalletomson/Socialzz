@@ -8,7 +8,8 @@ import {
   Alert, 
   ActivityIndicator,
   Platform,
-  StatusBar
+  StatusBar,
+  BackHandler
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
@@ -21,6 +22,7 @@ import { scaleSize, verticalScale } from '../../utiles/common';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { AppText } from '../_layout';
+
 // Consistent Color Palette - Black Theme with Purple Accents
 const COLORS = {
   background: '#000000',
@@ -35,25 +37,19 @@ const COLORS = {
 };
 
 const Profile = () => {
-  const { user: globalUser, isAuthenticated } = useAuthStore();
+  const { user: globalUser, isAuthenticated, logout } = useAuthStore();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [activeTab, setActiveTab] = useState('About'); // Add this line
   const isMounted = useRef(true);
   
   const router = useRouter();
-  const { logout } = useAuthStore();
-
-  const [activeTab, setActiveTab] = useState('About');
-  const tabs = ['About', 'Posts', 'Saved Posts'];
 
   // Universal safe navigation
   const { safeNavigate, safeBack } = useSafeNavigation({
-    modals: [
-      () => isModalVisible && setIsModalVisible(false),
-    ],
+    modals: [],
     onCleanup: () => {
-      // Clean up any state here
       setUser(null);
       setLoading(false);
     }
@@ -85,30 +81,55 @@ const Profile = () => {
     fetchUser();
   }, []);
 
-  // Handle logout with confirmation
-  const handleLogout = () => {
-    Alert.alert(
-      'Logout',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              // Use the auth store's logout method for consistent state management
-              await logout();
-              // The auth store will handle navigation automatically
-            } catch (error) {
-              console.error('Error during logout:', error);
-              Alert.alert('Error', 'Failed to logout. Please try again.');
+// Profile.jsx
+const handleLogout = async () => {
+  Alert.alert(
+    'Logout',
+    'Are you sure you want to logout?',
+    [
+      { text: 'Cancel', style: 'cancel', onPress: () => {} },
+      {
+        text: 'Logout',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            setIsLoggingOut(true);
+            
+            // Prevent back navigation during logout
+            const backHandler = BackHandler.addEventListener(
+              'hardwareBackPress',
+              () => true
+            );
+            
+            // Add a small delay to ensure loading state is visible
+            await new Promise(resolve => setTimeout(resolve, 500));
+            
+            // Perform enhanced logout
+            const success = await logout();
+            
+            if (success) {
+              // Navigate to welcome screen with reset to prevent going back
+              router.replace({
+                pathname: '/(auth)/welcome',
+                params: { fromLogout: 'true' }
+              });
+            } else {
+              Alert.alert('Error', 'Failed to logout completely. Please try again.');
             }
+            
+            // Clean up back handler
+            backHandler.remove();
+          } catch (error) {
+            console.error('Error during logout:', error);
+            Alert.alert('Error', 'Failed to logout. Please try again.');
+          } finally {
+            setIsLoggingOut(false);
           }
         }
-      ]
-    );
-  };
+      }
+    ]
+  );
+};
 
   useFocusEffect(
     React.useCallback(() => {
@@ -122,8 +143,7 @@ const Profile = () => {
             .eq('id', supaUser.id)
             .single();
           if (data && isActive) {
-            // Use this user data for all logic
-            // setCurrentUser(data); // or update state as needed
+            setUser(data);
           }
         }
       };
@@ -131,6 +151,17 @@ const Profile = () => {
       return () => { isActive = false; };
     }, [])
   );
+
+  // Show loading state during logout
+  if (isLoggingOut) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.background }}>
+        <StatusBar barStyle="light-content" backgroundColor={COLORS.background} />
+        <ActivityIndicator size="large" color={COLORS.accent} />
+        <Text style={{ color: COLORS.text, marginTop: 16 }}>Logging out...</Text>
+      </View>
+    );
+  }
 
   // Show loading state
   if (loading) {
@@ -302,39 +333,6 @@ const Profile = () => {
                   {user.bio}
                 </Text>
               )}
-
-              {/* College and Education Info */}
-              {/* <View style={{ flexDirection: 'column', gap: 6 }}>
-                {(user?.college || user?.branch) && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <MaterialIcons name="school" size={16} color={COLORS.textMuted} />
-                    <Text style={{
-                      color: COLORS.textMuted,
-                      fontSize: 14,
-                      marginLeft: 6,
-                      fontWeight: '400',
-                    }}>
-                      {user?.college && user?.branch 
-                        ? `${user.branch} at ${user.college}`
-                        : user?.college || user?.branch}
-                    </Text>
-                  </View>
-                )}
-                
-                {user?.passout_year && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <MaterialIcons name="event" size={16} color={COLORS.textMuted} />
-                    <Text style={{
-                      color: COLORS.textMuted,
-                      fontSize: 14,
-                      marginLeft: 6,
-                      fontWeight: '400',
-                    }}>
-                      Class of {user.passout_year}
-                    </Text>
-                  </View>
-                )}
-              </View> */}
             </View>
 
             {/* Right Side - Edit Profile Button */}
@@ -370,7 +368,7 @@ const Profile = () => {
           borderBottomWidth: 1,
           borderBottomColor: COLORS.border,
         }}>
-          {tabs.map((tab) => (
+          {['About', 'Posts', 'Saved Posts'].map((tab) => (
             <TouchableOpacity
               key={tab}
               onPress={() => setActiveTab(tab)}

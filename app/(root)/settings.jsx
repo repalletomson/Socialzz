@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StatusBar, Platform, Alert, ScrollView, Switch, Modal, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, StatusBar, Platform, Alert, ScrollView, Switch, Modal, Linking, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -30,6 +30,7 @@ const SettingsPage = () => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false); // Add loggingOut state
   const isMountedRef = useRef(true);
 
   // Ensure all hooks are called before any conditional logic
@@ -109,6 +110,7 @@ const SettingsPage = () => {
     setModalConfig({ visible: false, title: '', content: '' });
     setLoading(false);
     setDeleting(false);
+    setLoggingOut(false);
   };
 
   const handleLogout = async () => {
@@ -122,17 +124,28 @@ const SettingsPage = () => {
           style: 'destructive',
           onPress: async () => {
             try {
-              await logout();
-              if (isMountedRef.current) {
-                router.replace('/(auth)/auth');
-              }
+              setLoggingOut(true);
+              
+              // Navigate immediately for better UX
+              router.replace('/(auth)/welcome');
+              
+              // Perform logout in background
+              setTimeout(async () => {
+                try {
+                  await logout();
+                  console.log('✅ Logout completed successfully');
+                } catch (error) {
+                  console.error('Error during logout:', error);
+                  // Non-critical error since user is already navigated away
+                }
+              }, 100);
+              
             } catch (error) {
               console.error('Error during logout:', error);
               if (isMountedRef.current) {
                 Alert.alert('Error', 'Failed to logout. Please try again.');
+                setLoggingOut(false);
               }
-            } finally {
-              isMountedRef.current = false; // Set after navigation attempt
             }
           }
         }
@@ -270,6 +283,17 @@ const SettingsPage = () => {
       )}
     </TouchableOpacity>
   );
+
+  // Show loading state during logout
+  if (loggingOut) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.background }}>
+        <StatusBar barStyle="light-content" backgroundColor={COLORS.background} />
+        <ActivityIndicator size="large" color={COLORS.accent} />
+        <Text style={{ color: COLORS.text, marginTop: 16 }}>Logging out...</Text>
+      </View>
+    );
+  }
 
   // Move all rendering logic into a single return
   return (

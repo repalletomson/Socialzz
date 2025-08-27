@@ -1,4 +1,5 @@
-import React, { useState, useEffect,createContext, useCallback } from "react";
+
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -13,12 +14,11 @@ import {
   useColorScheme,
   StatusBar,
   Dimensions,
-  Share,
+  RefreshControl
 } from "react-native";
 import { supabase } from "../../../config/supabaseConfig";
 import { MaterialIcons, Ionicons, Feather } from "@expo/vector-icons";
-import * as Haptics from "expo-haptics";
-import { useNavigation, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useSafeNavigation } from '../../../hooks/useSafeNavigation';
@@ -26,38 +26,42 @@ import networkErrorHandler from '../../../utiles/networkErrorHandler';
 import { Fonts, TextStyles } from '../../../constants/Fonts';
 import { scaleSize, verticalScale } from '../../../utiles/common';
 import { useFocusEffect } from '@react-navigation/native';
+import { useAuthStore } from '../../../stores/useAuthStore';
+import { useChatStore } from '../../../stores/useChatStore';
+import { collection, query, where, getDocs, addDoc, serverTimestamp } from "firebase/firestore";
+import { db } from "../../../config/firebaseConfig";
 
-// Updated color palette with gradients from bright to dull white
+// Theme context
 const ThemeContext = React.createContext({
   isDarkMode: false,
   toggleTheme: () => {}
 });
 
 const lightTheme = {
-  background: "#000000", // Black background
-  surface: "#111111", // Dark surface
-  primary: "#8B5CF6", // Purple accent color
-  secondary: "#27272A", // Dark grayish
-  text: "#FFFFFF", // White text
-  textSecondary: "#A1A1AA", // Light gray
-  border: "#27272A", // Dark border color
-  accent: "#8B5CF6", // Accent color matching primary
-  cardShadow: "rgba(0, 0, 0, 0.3)", // Dark shadow
+  background: "#000000",
+  surface: "#111111",
+  primary: "#8B5CF6",
+  secondary: "#27272A",
+  text: "#FFFFFF",
+  textSecondary: "#A1A1AA",
+  border: "#27272A",
+  accent: "#8B5CF6",
+  cardShadow: "rgba(0, 0, 0, 0.3)",
 };
 
 const darkTheme = {
-  background: "#000000", // Black background
-  surface: "#111111", // Dark card background
-  primary: "#8B5CF6", // Purple accent color
-  secondary: "#27272A", // Dark grayish
-  text: "#FFFFFF", // White text
-  textSecondary: "#A1A1AA", // Light gray
-  border: "#27272A", // Dark border
-  accent: "#8B5CF6", // Accent color matching primary
-  cardShadow: "rgba(0, 0, 0, 0.3)", // Dark shadow for dark mode
+  background: "#000000",
+  surface: "#111111",
+  primary: "#8B5CF6",
+  secondary: "#27272A",
+  text: "#FFFFFF",
+  textSecondary: "#A1A1AA",
+  border: "#27272A",
+  accent: "#8B5CF6",
+  cardShadow: "rgba(0, 0, 0, 0.3)",
 };
 
-// 🎯 What's Your Vibe? Updated Interests with Creative Flair
+// Interests
 const interests = [
   { id: 'music', label: 'Music Vibes', icon: '🎧' },
   { id: 'anime', label: 'Anime Fan', icon: '🌀' },
@@ -120,38 +124,93 @@ const allBranches = [
   "B.S.W (Social Work)"
 ];
 
-// Sample bio messages for users who don't have one
-const sampleBios = [
-  "Loves tech & travel ✈️",
-  "Coffee enthusiast ☕",
-  "Always learning something new 📚",
-  "Passionate about coding 💻",
-  "Music lover 🎵",
-  "Fitness enthusiast 💪",
-  "Creative mind 🎨",
-  "Problem solver 🧠",
-  "Adventure seeker 🏔️",
-  "Bookworm 📖"
-];
+const DEFAULT_PROFILE = 'https://assets.grok.com/users/8c354dfe-946c-4a32-b2de-5cb3a8ab9776/generated/h4epnwdFODX6hW0L/image.jpg';
 
-export default function Connect()  {
+// Skeleton Card Component
+const SkeletonCard = ({ viewMode }) => {
+  const theme = useColorScheme() === "dark" ? darkTheme : lightTheme;
+  const windowWidth = Dimensions.get('window').width;
+
+  if (viewMode === "grid") {
+    return (
+      <View
+        style={{
+          width: (windowWidth / 2) - 24,
+          height: 220,
+          marginBottom: 20,
+          backgroundColor: theme.surface,
+          borderRadius: 20,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.05)',
+        }}
+      >
+        <View style={{ alignItems: 'center', paddingTop: 20, paddingHorizontal: 12, paddingBottom: 16, flex: 1 }}>
+          <View style={{
+            width: scaleSize(64),
+            height: scaleSize(64),
+            borderRadius: scaleSize(32),
+            backgroundColor: theme.secondary,
+            marginBottom: 12,
+          }} />
+          <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center', width: '100%' }}>
+            <View style={{ width: '80%', height: 16, backgroundColor: theme.secondary, borderRadius: 4, marginBottom: 6 }} />
+            <View style={{ width: '60%', height: 12, backgroundColor: theme.secondary, borderRadius: 4, marginBottom: 16 }} />
+          </View>
+          <View style={{ width: '85%', height: 40, backgroundColor: theme.secondary, borderRadius: 20 }} />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.border,
+        backgroundColor: theme.surface,
+        marginHorizontal: 12,
+        marginBottom: 8,
+        borderRadius: 16,
+      }}
+    >
+      <View style={{
+        width: scaleSize(56),
+        height: scaleSize(56),
+        borderRadius: scaleSize(28),
+        backgroundColor: theme.secondary,
+        marginRight: 16,
+      }} />
+      <View style={{ flex: 1 }}>
+        <View style={{ width: '60%', height: 16, backgroundColor: theme.secondary, borderRadius: 4, marginBottom: 4 }} />
+        <View style={{ width: '40%', height: 12, backgroundColor: theme.secondary, borderRadius: 4 }} />
+      </View>
+      <View style={{ width: 80, height: 36, backgroundColor: theme.secondary, borderRadius: 20 }} />
+    </View>
+  );
+};
+
+export default function Connect() {
   const colorScheme = useColorScheme();
   const theme = colorScheme === "dark" ? darkTheme : lightTheme;
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState(null);
+  const { user: currentUser, getAllUsers } = useAuthStore();
+  const { addNewChat, markChatAsRead } = useChatStore();
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [totalConnections, setTotalConnections] = useState(0);
   const [selectedBranch, setSelectedBranch] = useState("");
   const [selectedInterests, setSelectedInterests] = useState([]);
-  const [isDarkMode, setIsDarkMode] = useState(false);
-  
+  const [isDarkMode, setIsDarkMode] = useState(colorScheme === "dark");
   const [isFilterModalVisible, setFilterModalVisible] = useState(false);
   const [viewMode, setViewMode] = useState("grid");
   const [selectedUser, setSelectedUser] = useState(null);
   const [isProfileModalVisible, setProfileModalVisible] = useState(false);
-  const navigation = useNavigation();
   const windowWidth = Dimensions.get('window').width;
   const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
@@ -160,34 +219,9 @@ export default function Connect()  {
     modals: [
       () => isProfileModalVisible && setProfileModalVisible(false),
       () => isFilterModalVisible && setFilterModalVisible(false),
-      // Add other modal close functions here if needed
     ],
-    onCleanup: () => {
-      // Clean up any FlatList or state here
-    }
+    onCleanup: () => {}
   });
-
-  useFocusEffect(
-    React.useCallback(() => {
-      let isActive = true;
-      const fetchUser = async () => {
-        const { data: { user: supaUser } } = await supabase.auth.getUser();
-        if (supaUser && isActive) {
-          // Fetch user profile from Supabase
-          const { data, error } = await supabase
-            .from('users')
-            .select('*')
-            .eq('id', supaUser.id)
-            .single();
-          if (data && isActive) {
-            setCurrentUser(data);
-          }
-        }
-      };
-      fetchUser();
-      return () => { isActive = false; };
-    }, [])
-  );
 
   useEffect(() => {
     if (currentUser?.id) {
@@ -195,79 +229,73 @@ export default function Connect()  {
     }
   }, [currentUser?.id]);
 
-  const filteredUsers = users.filter((user) => {
-    const matchesSearch = user.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) || false;
-    const matchesBranch = !selectedBranch || user.branch === selectedBranch;
-    const matchesInterests =
-      selectedInterests.length === 0 ||
-      selectedInterests.every((interest) =>
-        Array.isArray(user.interests)
-          ? user.interests.map(i => i.toLowerCase()).includes(interest.toLowerCase())
-          : (user.interests || '').toLowerCase().includes(interest.toLowerCase())
+  const filteredUsers = useMemo(() => {
+    return users.filter((user) => {
+      const matchesSearch = (
+        user.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        user.fullName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        searchQuery === ''
       );
-    return matchesSearch && matchesBranch && matchesInterests;
-  });
-  
-  const toggleTheme = () => {
-    setIsDarkMode(!isDarkMode);
-  };
+      const matchesBranch = !selectedBranch || user.branch === selectedBranch;
+      const matchesInterests =
+        selectedInterests.length === 0 ||
+        selectedInterests.every((interest) =>
+          Array.isArray(user.interests)
+            ? user.interests.map(i => i.toLowerCase()).includes(interest.toLowerCase())
+            : (user.interests || '').toLowerCase().includes(interest.toLowerCase())
+        );
+      return matchesSearch && matchesBranch && matchesInterests;
+    });
+  }, [users, searchQuery, selectedBranch, selectedInterests]);
 
   const loadRecommendations = async () => {
     try {
       setLoading(true);
-      console.log('🔍 Loading user recommendations from Supabase...');
+      console.log('🔍 Loading user recommendations...');
 
       if (!currentUser?.id) {
         console.log('❌ No current user found');
-        setLoading(false);
         return;
       }
 
-      // Fetch all users except current user from Supabase
-      const { data: usersData, error } = await supabase
-        .from('users')
-        .select('*') // Fetch all fields from users table
-        .neq('id', currentUser.id)
-        // .limit(50);
-        // console.log(usersData);
-      console.log(usersData);
-
-      if (error) {
-        console.error('❌ Error fetching users:', error);
-        Alert.alert('Error', 'Failed to load users. Please try again.');
-        setLoading(false);
-        return;
+      // Try to get users from useAuthStore first
+      let allUsers = [];
+      try {
+        allUsers = await getAllUsers();
+        console.log(`✅ Loaded ${allUsers?.length || 0} users from auth store`);
+      } catch (error) {
+        console.log('❌ Failed to get users from auth store, falling back to Supabase');
       }
 
-      console.log(`✅ Loaded ${usersData?.length || 0} users from Supabase`);
-      
-      // Transform data to match the expected format
-      const transformedUsers = usersData?.map(user => ({
-        id: user.id,
-        userId: user.id, // For backward compatibility
-        full_name: user.full_name,
-        fullName: user.full_name, // For backward compatibility
-        username: user.username,
-        profile_image: user.profile_image,
-        profileImage: user.profile_image, // For backward compatibility
-        profile_initials: user.profile_initials,
-        branch: user.branch,
-        passout_year: user.passout_year,
-        passoutYear: user.passout_year, // For backward compatibility
-        interests: user.interests,
-        college: user.college,
-        about: user.bio,
-        bio: user.bio,
-        created_at: user.created_at,
-        updated_at: user.updated_at,
-        expo_push_token: user.expo_push_token,
-        is_online: user.is_online,
-        last_seen: user.last_seen
-      })) || [];
+      // If auth store doesn't have users, fall back to Supabase
+      if (!allUsers || allUsers.length === 0) {
+        const { data: supabaseUsers, error } = await supabase
+          .from('users')
+          .select('*')
+          .neq('id', currentUser.id);
+        
+        if (error) throw error;
+        allUsers = supabaseUsers || [];
+        console.log(`✅ Loaded ${allUsers.length} users from Supabase fallback`);
+      }
 
-      setUsers(transformedUsers);
-      setTotalConnections(transformedUsers.length);
+      const usersExceptCurrent = allUsers.filter(user => user.id !== currentUser.id);
+      console.log(`✅ Filtered to ${usersExceptCurrent.length} users (excluding current user)`);
+
+      const filteredUsers = usersExceptCurrent.filter(user => {
+        return (
+          (user.full_name || user.fullName) &&
+          (user.college || true) &&
+          (Array.isArray(user.interests) ? user.interests.length > 0 : !!user.interests || true) &&
+          (user.bio || user.about || true)
+        );
+      });
+
+      console.log(`✅ Filtered to ${filteredUsers.length} users with complete profiles`);
+      setUsers(filteredUsers);
+      setTotalConnections(filteredUsers.length);
     } catch (error) {
+      console.error('❌ Error loading recommendations:', error);
       networkErrorHandler.showErrorToUser(error);
     } finally {
       setLoading(false);
@@ -281,57 +309,69 @@ export default function Connect()  {
         Alert.alert('Error', 'Invalid recipient');
         return;
       }
-      
+
       const recipientId = user.userId || user.id;
-      
       if (!currentUser?.id) {
         Alert.alert('Error', 'You must be logged in to start a chat');
         return;
       }
-  
-      // Import Firebase config for chats (since chats are still in Firebase)
-      const { collection, query, where, getDocs, addDoc, serverTimestamp } = await import('firebase/firestore');
-      const { db } = await import('../../../config/firebaseConfig');
-      
-      // Check if chat already exists
+
+      // const { collection, query, where, getDocs, addDoc, serverTimestamp } = await import('firebase/firestore');
+      // const { db } = await import('../../../config/firebaseConfig');
+
       const chatsRef = collection(db, 'chats');
       const q = query(
         chatsRef,
         where('participants', 'array-contains', currentUser.id)
       );
       const snapshot = await getDocs(q);
-      
-      const existingChat = snapshot.docs.find(doc => 
+
+      const existingChat = snapshot.docs.find(doc =>
         doc.data().participants.includes(recipientId)
       );
-      
+
       let chatId;
-      
       if (existingChat) {
         chatId = existingChat.id;
+        // Mark as read in chat store
+        markChatAsRead(chatId);
       } else {
-        // Create a new chat if one doesn't exist
-        const newChatRef = await addDoc(chatsRef, {
+        const newChatData = {
           participants: [currentUser.id, recipientId],
           createdAt: serverTimestamp(),
           lastMessageTime: serverTimestamp(),
-          lastMessage: null
-        });
-        
+          lastMessage: null,
+          lastSender: null,
+          type: 'direct',
+          unreadCount: 0
+        };
+
+        const newChatRef = await addDoc(chatsRef, newChatData);
         chatId = newChatRef.id;
+
+        // Add to chat store for immediate UI update
+        addNewChat({
+          id: chatId,
+          ...newChatData,
+          recipient: {
+            id: recipientId,
+            fullName: user.full_name || user.fullName,
+            username: user.username,
+            profileImage: user.profile_image || user.profileImage || DEFAULT_PROFILE,
+            college: user.college,
+            branch: user.branch,
+          },
+          recipientId: recipientId,
+        });
       }
-  
-      // Navigate to chat room with appropriate parameters
+
       router.push({
         pathname: '/(root)/[chatRoom]',
-        params: { 
-          chatId: chatId, 
-          recipientId: recipientId 
-        }
+        params: { chatId, recipientId }
       });
-      
       setSearchQuery('');
     } catch (error) {
+      console.error('❌ Chat navigation error:', error);
       networkErrorHandler.showErrorToUser(error);
     } finally {
       setLoading(false);
@@ -339,267 +379,247 @@ export default function Connect()  {
   };
 
   // Profile Modal
-const ProfileModal = ({ user, visible, onClose }) => (
-  <Modal visible={visible} transparent={true} animationType="slide" onRequestClose={onClose}>
-    <View style={{
-      flex: 1,
-      backgroundColor: "rgba(0,0,0,0.75)",
-      justifyContent: "center",
-      alignItems: "center",
-      padding: 20,
-    }}>
-      <View style={{ 
-        backgroundColor: theme.surface, 
-        width: "90%", 
-        maxWidth: 360, 
-        borderRadius: 16, 
-        overflow: "hidden",
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 6,
+  const ProfileModal = ({ user, visible, onClose }) => (
+    <Modal visible={visible} transparent={true} animationType="slide" onRequestClose={onClose}>
+      <View style={{
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.75)",
+        justifyContent: "center",
+        alignItems: "center",
+        padding: 20,
       }}>
-        {/* Header */}
-        <View style={{ 
-          flexDirection: "row", 
-          justifyContent: "space-between", 
-          alignItems: "center", 
-          paddingHorizontal: 18,
-          paddingVertical: 16,
-          borderBottomWidth: 1,
-          borderBottomColor: theme.border
+        <View style={{
+          backgroundColor: theme.surface,
+          width: "90%",
+          maxWidth: 360,
+          borderRadius: 16,
+          overflow: "hidden",
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: 0.3,
+          shadowRadius: 8,
+          elevation: 6,
         }}>
-                  <Text style={{ 
-          fontSize: 18, 
-          fontFamily: Fonts.GeneralSans.Bold, 
-          color: theme.text,
-          letterSpacing: 0.3,
-        }}>Profile Details</Text>
-          <TouchableOpacity 
-            onPress={onClose}
+          <View style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            paddingHorizontal: 18,
+            paddingVertical: 16,
+            borderBottomWidth: 1,
+            borderBottomColor: theme.border
+          }}>
+            <Text style={{
+              fontSize: 18,
+              fontFamily: Fonts.GeneralSans.Bold,
+              color: theme.text,
+              letterSpacing: 0.3,
+            }}>Profile Details</Text>
+            <TouchableOpacity
+              onPress={onClose}
+              style={{
+                padding: 6,
+                borderRadius: 20,
+                backgroundColor: `${theme.primary}10`,
+              }}
+            >
+              <Ionicons name="close" size={22} color={theme.primary} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false}>
+            <View style={{ padding: 20, gap: 22, alignItems: "center" }}>
+              <View style={{ alignItems: "center", gap: 16 }}>
+                <View style={{
+                  width: scaleSize(90),
+                  height: scaleSize(90),
+                  borderRadius: scaleSize(45),
+                  backgroundColor: theme.surface,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  borderWidth: 3,
+                  borderColor: theme.primary,
+                }}>
+                  <Text style={{
+                    color: theme.text,
+                    fontSize: scaleSize(32),
+                    fontFamily: Fonts.GeneralSans.Bold,
+                    letterSpacing: -0.3,
+                  }}>
+                    {user?.profile_initials || user?.full_name?.charAt(0) || user?.fullName?.charAt(0) || 'U'}
+                  </Text>
+                </View>
+                <View style={{ alignItems: "center", gap: 4 }}>
+                  <Text style={{
+                    fontSize: scaleSize(20),
+                    fontFamily: Fonts.GeneralSans.Bold,
+                    color: theme.text,
+                    letterSpacing: 0.4,
+                  }}>
+                    {user?.fullName || user?.full_name}
+                  </Text>
+                  {user?.username && (
+                    <Text style={{
+                      fontSize: scaleSize(14),
+                      color: theme.textSecondary,
+                      fontFamily: Fonts.GeneralSans.Medium,
+                    }}>
+                      @{user.username}
+                    </Text>
+                  )}
+                  {user?.branch && (
+                    <Text style={{
+                      fontSize: scaleSize(15),
+                      color: theme.primary,
+                      fontFamily: Fonts.GeneralSans.Bold,
+                      letterSpacing: 0.2,
+                    }}>
+                      {user.branch}
+                      {user?.passout_year && ` • ${user.passout_year}`}
+                    </Text>
+                  )}
+                  {user?.college && (
+                    <Text style={{
+                      fontSize: scaleSize(13),
+                      color: theme.textSecondary,
+                      marginTop: 2,
+                      textAlign: 'center'
+                    }}>
+                      {typeof user.college === 'object' ? user.college.name : user.college}
+                    </Text>
+                  )}
+                </View>
+              </View>
+              {(user?.about || user?.bio) && (
+                <View style={{
+                  backgroundColor: `${theme.primary}08`,
+                  borderRadius: 12,
+                  borderLeftWidth: 3,
+                  borderLeftColor: theme.primary,
+                  padding: 16,
+                  width: "100%",
+                  marginTop: 6,
+                }}>
+                  <Text style={{
+                    color: theme.text,
+                    fontStyle: "italic",
+                    fontSize: scaleSize(14),
+                    lineHeight: scaleSize(20),
+                    textAlign: "left",
+                  }}>
+                    "{user?.about || user?.bio}"
+                  </Text>
+                </View>
+              )}
+              <View style={{ width: "100%", alignItems: "flex-start", marginTop: 6 }}>
+                <Text style={{
+                  fontSize: scaleSize(16),
+                  fontFamily: Fonts.GeneralSans.Bold,
+                  color: theme.text,
+                  marginBottom: 12,
+                  letterSpacing: 0.3,
+                }}>
+                  Interests
+                </Text>
+                <View style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: 8,
+                }}>
+                  {Array.isArray(user?.interests)
+                    ? user?.interests.map((interest, index) => (
+                        <Text
+                          key={index}
+                          style={{
+                            fontSize: scaleSize(13),
+                            color: theme.primary,
+                            backgroundColor: `${theme.primary}15`,
+                            paddingHorizontal: scaleSize(12),
+                            paddingVertical: scaleSize(6),
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            marginBottom: 4,
+                            fontFamily: Fonts.GeneralSans.Medium,
+                          }}
+                        >
+                          {interest}
+                        </Text>
+                      ))
+                    : user?.interests ? (
+                        <Text
+                          style={{
+                            fontSize: scaleSize(13),
+                            color: theme.primary,
+                            backgroundColor: `${theme.primary}15`,
+                            paddingHorizontal: scaleSize(12),
+                            paddingVertical: scaleSize(6),
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            marginBottom: 4,
+                            fontFamily: Fonts.GeneralSans.Medium,
+                          }}
+                        >
+                          {user?.interests}
+                        </Text>
+                      ) : (
+                        <Text style={{
+                          fontSize: scaleSize(13),
+                          color: theme.textSecondary,
+                          fontStyle: 'italic'
+                        }}>
+                          No interests listed
+                        </Text>
+                      )
+                  }
+                </View>
+              </View>
+            </View>
+          </ScrollView>
+          <TouchableOpacity
+            onPress={() => {
+              handleChatNavigation(user);
+              onClose();
+            }}
             style={{
-              padding: 6,
-              borderRadius: 20,
-              backgroundColor: `${theme.primary}10`,
+              backgroundColor: theme.primary,
+              paddingVertical: scaleSize(14),
+              marginHorizontal: scaleSize(20),
+              marginBottom: scaleSize(20),
+              marginTop: scaleSize(10),
+              borderRadius: 12,
+              fontFamily: Fonts.GeneralSans.Regular,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              shadowColor: theme.primary,
+              shadowOffset: { width: 0, height: 3 },
+              shadowOpacity: 0.3,
+              shadowRadius: 5,
+              elevation: 3,
             }}
           >
-            <Ionicons name="close" size={22} color={theme.primary} />
+            <MaterialIcons name="message" size={scaleSize(18)} color={theme.background} />
+            <Text style={{
+              color: theme.background,
+              fontSize: scaleSize(16),
+              fontFamily: Fonts.GeneralSans.Medium,
+              letterSpacing: 0.3,
+            }}>
+              Message
+            </Text>
           </TouchableOpacity>
         </View>
-        
-        {/* Profile Content */}
-        <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false}>
-          <View style={{ padding: 20, gap: 22, alignItems: "center" }}>
-            {/* User avatar and basic info */}  
-            <View style={{ alignItems: "center", gap: 16 }}> 
-              <View style={{ 
-                width: scaleSize(90), 
-                height: scaleSize(90), 
-                borderRadius: scaleSize(45),
-                backgroundColor: theme.surface,
-                justifyContent: 'center',
-                alignItems: 'center',
-                borderWidth: 3,
-                borderColor: theme.primary,
-              }}>
-                <Text style={{
-                  color: theme.text,
-                  fontSize: scaleSize(32),
-                  fontFamily: Fonts.GeneralSans.Bold,
-                  letterSpacing: -0.3,
-                }}>
-                  {user?.profile_initials || user?.full_name?.charAt(0) || user?.fullName?.charAt(0) || 'U'}
-                </Text>
-              </View>  
-
-              <View style={{ alignItems: "center", gap: 4 }}>
-                <Text style={{ 
-                  fontSize: scaleSize(20), 
-                  fontFamily: Fonts.GeneralSans.Bold, 
-                  color: theme.text,
-                  letterSpacing: 0.4,
-                }}>
-                  {user?.fullName || user?.full_name}
-                </Text>
-                
-                {/* Username if available */}
-                {user?.username && (
-                  <Text style={{ 
-                    fontSize: scaleSize(14), 
-                    color: theme.textSecondary,
-                    fontFamily: Fonts.GeneralSans.Medium,
-                  }}>
-                    @{user.username}
-                  </Text>
-                )}
-                
-                {/* Branch and Year */}
-                {user?.branch && (
-                  <Text style={{ 
-                    fontSize: scaleSize(15), 
-                    color: theme.primary,
-                    fontFamily: Fonts.GeneralSans.Bold,
-                    letterSpacing: 0.2,
-                  }}>
-                    {user.branch}
-                    {user?.passout_year && ` • ${user.passout_year}`}
-                  </Text>
-                )}
-                
-                {/* College */}
-                {user?.college && (
-                  <Text style={{ 
-                    fontSize: scaleSize(13), 
-                    color: theme.textSecondary,
-                    marginTop: 2,
-                    textAlign: 'center'
-                  }}>
-                    {typeof user.college === 'object' 
-                      ? user.college.name 
-                      : user.college
-                    }
-                  </Text>
-                )}
-              </View>
-            </View>
-
-            {/* About/Bio section */}
-            {(user?.about || user?.bio) && (
-              <View style={{ 
-                backgroundColor: `${theme.primary}08`,
-                borderRadius: 12,
-                borderLeftWidth: 3,
-                borderLeftColor: theme.primary,
-                padding: 16,
-                width: "100%",
-                marginTop: 6,
-              }}>
-                <Text style={{ 
-                  color: theme.text,
-                  fontStyle: "italic",
-                  fontSize: scaleSize(14),
-                  lineHeight: scaleSize(20),
-                  textAlign: "left",
-                }}>
-                  "{user?.about || user?.bio}"
-                </Text>
-              </View>
-            )}
-
-            {/* Interests */}
-            <View style={{ width: "100%", alignItems: "flex-start", marginTop: 6 }}>
-              <Text style={{ 
-                fontSize: scaleSize(16),
-                fontFamily: Fonts.GeneralSans.Bold,
-                color: theme.text,
-                marginBottom: 12,
-                letterSpacing: 0.3,
-              }}>
-                Interests
-              </Text>
-              <View style={{ 
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: 8,
-              }}>
-                {Array.isArray(user?.interests) 
-                  ? user?.interests.map((interest, index) => (
-                      <Text 
-                        key={index}
-                        style={{
-                          fontSize: scaleSize(13),
-                          color: theme.primary,
-                          backgroundColor: `${theme.primary}15`,
-                          paddingHorizontal: scaleSize(12),
-                          paddingVertical: scaleSize(6),
-                          borderRadius: 16,
-                          overflow: 'hidden',
-                          marginBottom: 4,
-                          fontFamily: Fonts.GeneralSans.Medium,
-                        }}
-                      >
-                        {interest}
-                      </Text>
-                    ))
-                  : user?.interests ? (
-                      <Text 
-                        style={{
-                          fontSize: scaleSize(13),
-                          color: theme.primary,
-                          backgroundColor: `${theme.primary}15`,
-                          paddingHorizontal: scaleSize(12),
-                          paddingVertical: scaleSize(6),
-                          borderRadius: 16,
-                          overflow: 'hidden',
-                          marginBottom: 4,
-                          fontFamily: Fonts.GeneralSans.Medium,
-                        }}
-                      >
-                        {user?.interests}
-                      </Text>
-                    ) : (
-                      <Text style={{
-                        fontSize: scaleSize(13),
-                        color: theme.textSecondary,
-                        fontStyle: 'italic'
-                      }}>
-                        No interests listed
-                      </Text>
-                    )
-                }
-              </View>
-            </View>
-          </View>
-        </ScrollView>
-
-        {/* Action Button */}
-        <TouchableOpacity
-          onPress={() => {
-            handleChatNavigation(user);
-            onClose();
-          }}
-          style={{
-            backgroundColor: theme.primary,
-            paddingVertical: scaleSize(14),
-            marginHorizontal: scaleSize(20),
-            marginBottom: scaleSize(20),
-            marginTop: scaleSize(10),
-            borderRadius: 12,
-            fontFamily: Fonts.GeneralSans.Regular,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            shadowColor: theme.primary,
-            shadowOffset: { width: 0, height: 3 },
-            shadowOpacity: 0.3,
-            shadowRadius: 5,
-            elevation: 3,
-          }}
-        >
-          <MaterialIcons name="message" size={scaleSize(18)} color={theme.background} />
-          <Text style={{ 
-            color: theme.background, 
-            fontSize: scaleSize(16), 
-            fontFamily: Fonts.GeneralSans.Medium,
-            letterSpacing: 0.3,
-          }}>
-            Message
-          </Text>
-        </TouchableOpacity>
       </View>
-    </View>
-  </Modal>
-);
+    </Modal>
+  );
 
   // Filter Modal
   const FilterModal = ({ visible, onClose }) => (
     <Modal visible={visible} transparent={true} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
-        <View style={{ 
-          backgroundColor: theme.surface, 
-          borderTopLeftRadius: scaleSize(24), 
-          borderTopRightRadius: scaleSize(24), 
+        <View style={{
+          backgroundColor: theme.surface,
+          borderTopLeftRadius: scaleSize(24),
+          borderTopRightRadius: scaleSize(24),
           padding: scaleSize(24),
           paddingBottom: scaleSize(36),
           shadowColor: '#000',
@@ -608,19 +628,15 @@ const ProfileModal = ({ user, visible, onClose }) => (
           shadowRadius: 12,
           elevation: 12,
         }}>
-          {/* Drag indicator */}
           <View style={{ alignItems: 'center', marginBottom: 12 }}>
             <View style={{ width: scaleSize(40), height: scaleSize(5), borderRadius: scaleSize(3), backgroundColor: theme.textSecondary, opacity: 0.3 }} />
           </View>
-
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
             <Text style={{ fontSize: scaleSize(20), fontFamily: Fonts.GeneralSans.Bold, color: theme.text }}>Filters</Text>
             <TouchableOpacity onPress={onClose}>
               <Ionicons name="close" size={scaleSize(22)} color={theme.text} />
             </TouchableOpacity>
           </View>
-
-          {/* Branch Filters */}
           <Text style={{ fontSize: scaleSize(16), color: theme.text, marginBottom: 10 }}>Branch</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }}>
             <View style={{ flexDirection: "row", gap: 8 }}>
@@ -635,7 +651,7 @@ const ProfileModal = ({ user, visible, onClose }) => (
                     backgroundColor: selectedBranch === branch ? theme.primary : theme.background,
                   }}
                 >
-                  <Text style={{ 
+                  <Text style={{
                     color: selectedBranch === branch ? theme.background : theme.text,
                     fontSize: scaleSize(13),
                     fontFamily: Fonts.GeneralSans.Medium,
@@ -646,8 +662,6 @@ const ProfileModal = ({ user, visible, onClose }) => (
               ))}
             </View>
           </ScrollView>
-
-          {/* Interest Filters */}
           <Text style={{ fontSize: scaleSize(16), color: theme.text, marginBottom: 10 }}>Interests</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
             {interests.map((interest) => (
@@ -665,7 +679,7 @@ const ProfileModal = ({ user, visible, onClose }) => (
                   backgroundColor: selectedInterests.includes(interest.id) ? theme.primary : theme.background,
                 }}
               >
-                <Text style={{ 
+                <Text style={{
                   color: selectedInterests.includes(interest.id) ? theme.background : theme.text,
                   fontSize: scaleSize(13),
                   fontFamily: Fonts.GeneralSans.Medium,
@@ -675,8 +689,6 @@ const ProfileModal = ({ user, visible, onClose }) => (
               </TouchableOpacity>
             ))}
           </View>
-{/* selectedCollege */}
-          {/* Reset Button */}
           <TouchableOpacity
             onPress={() => {
               setSelectedBranch("");
@@ -699,17 +711,6 @@ const ProfileModal = ({ user, visible, onClose }) => (
     </Modal>
   );
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' }}>
-        <View style={{ alignItems: 'center', marginBottom: 24 }}>
-          <Text style={{ fontSize: scaleSize(32), color: '#FFFFFF', fontFamily: Fonts.GeneralSans.Medium, marginRight: 2, letterSpacing: -1 }}>Socialz.</Text>
-          <Text style={{ color: '#A1A1AA', fontSize: scaleSize(18), marginTop: 8, fontFamily: Fonts.GeneralSans.Medium }}>Loading...</Text>
-        </View>
-      </View>
-    );
-  }
-
   // Modern Grid Card Design
   const renderGridItem = (user) => (
     <TouchableOpacity
@@ -720,7 +721,7 @@ const ProfileModal = ({ user, visible, onClose }) => (
       }}
       style={{
         width: (windowWidth / 2) - 24,
-        height: 220, // Fixed height for equal card sizes
+        height: 220,
         marginBottom: 20,
         backgroundColor: theme.surface,
         borderRadius: 20,
@@ -734,45 +735,38 @@ const ProfileModal = ({ user, visible, onClose }) => (
         borderColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
       }}
     >
-      {/* Profile Section */}
-      <View style={{ 
-        alignItems: 'center', 
+      <View style={{
+        alignItems: 'center',
         paddingTop: 20,
         paddingHorizontal: 12,
         paddingBottom: 16,
         flex: 1,
         justifyContent: 'space-between',
       }}>
-        {/* Profile Avatar */}
-        <View style={{ marginBottom: 12 }}>
-          <View style={{
-            width: scaleSize(64),
-            height: scaleSize(64),
-            borderRadius: scaleSize(32),
-            backgroundColor: theme.surface,
-            justifyContent: 'center',
-            alignItems: 'center',
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.1)',
+        <View style={{
+          width: scaleSize(64),
+          height: scaleSize(64),
+          borderRadius: scaleSize(32),
+          backgroundColor: theme.surface,
+          justifyContent: 'center',
+          alignItems: 'center',
+          borderWidth: 1,
+          borderColor: 'rgba(255, 255, 255, 0.1)',
+        }}>
+          <Text style={{
+            color: theme.text,
+            fontSize: scaleSize(24),
+            fontFamily: Fonts.GeneralSans.Bold,
+            letterSpacing: -0.3,
           }}>
-            <Text style={{
-              color: theme.text,
-              fontSize: scaleSize(24),
-              fontFamily: Fonts.GeneralSans.Bold,
-              letterSpacing: -0.3,
-            }}>
-              {user.profile_initials || user.full_name?.charAt(0) || user.fullName?.charAt(0) || 'U'}
-            </Text>
-          </View>
+            {user.profile_initials || user.full_name?.charAt(0) || user.fullName?.charAt(0) || 'U'}
+          </Text>
         </View>
-        
-        {/* User Info Container */}
         <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center', width: '100%' }}>
-          {/* User Name - Single line */}
-          <Text 
-            style={{ 
-              fontSize: scaleSize(16), 
-              fontFamily: Fonts.GeneralSans.Bold, 
+          <Text
+            style={{
+              fontSize: scaleSize(16),
+              fontFamily: Fonts.GeneralSans.Bold,
               color: theme.text,
               textAlign: 'center',
               letterSpacing: 0.3,
@@ -782,17 +776,21 @@ const ProfileModal = ({ user, visible, onClose }) => (
             numberOfLines={1}
             ellipsizeMode="tail"
           >
-            {user.fullName}
+            {user.fullName || user.full_name}
           </Text>
-          {/* College Name - Single line */}
           {user.college && (
-            <Text style={{ fontSize: scaleSize(13), color: theme.textSecondary, marginBottom: 16, textAlign: 'center', width: '100%' ,fontFamily: Fonts.GeneralSans.Regular}} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={{
+              fontSize: scaleSize(13),
+              color: theme.textSecondary,
+              marginBottom: 16,
+              textAlign: 'center',
+              width: '100%',
+              fontFamily: Fonts.GeneralSans.Regular
+            }} numberOfLines={1} ellipsizeMode="tail">
               {typeof user.college === 'object' ? user.college.name : user.college}
             </Text>
           )}
         </View>
-        
-        {/* Message Button */}
         <LinearGradient
           colors={['#8B5CF6', '#7C3AED']}
           start={{ x: 0, y: 0 }}
@@ -822,9 +820,9 @@ const ProfileModal = ({ user, visible, onClose }) => (
             }}
           >
             <MaterialIcons name="message" size={scaleSize(14)} color="white" />
-            <Text style={{ 
-              color: "white", 
-              fontSize: scaleSize(14), 
+            <Text style={{
+              color: "white",
+              fontSize: scaleSize(14),
               fontFamily: Fonts.GeneralSans.Regular,
               letterSpacing: 0.3,
             }}>
@@ -835,6 +833,7 @@ const ProfileModal = ({ user, visible, onClose }) => (
       </View>
     </TouchableOpacity>
   );
+
   const renderListItem = (user) => (
     <TouchableOpacity
       key={user.id}
@@ -860,7 +859,6 @@ const ProfileModal = ({ user, visible, onClose }) => (
         elevation: 2,
       }}
     >
-      {/* User Profile Avatar */}
       <View style={{
         width: scaleSize(56),
         height: scaleSize(56),
@@ -881,20 +879,26 @@ const ProfileModal = ({ user, visible, onClose }) => (
           {user.profile_initials || user.full_name?.charAt(0) || user.fullName?.charAt(0) || 'U'}
         </Text>
       </View>
-      
-      {/* User Info */}
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: scaleSize(16), fontFamily: Fonts.GeneralSans.Semibold, color: '#FFFFFF', marginBottom: 2 }}>
-          {user.fullName}
+        <Text style={{
+          fontSize: scaleSize(16),
+          fontFamily: Fonts.GeneralSans.Semibold,
+          color: '#FFFFFF',
+          marginBottom: 2
+        }}>
+          {user.fullName || user.full_name}
         </Text>
         {user.college && (
-          <Text style={{ fontSize: scaleSize(13), color: theme.textSecondary, marginBottom: 2 ,fontFamily: Fonts.GeneralSans.Regular}}>
+          <Text style={{
+            fontSize: scaleSize(13),
+            color: theme.textSecondary,
+            marginBottom: 2,
+            fontFamily: Fonts.GeneralSans.Regular
+          }}>
             {typeof user.college === 'object' ? user.college.name : user.college}
           </Text>
         )}
       </View>
-
-      {/* Message Button */}
       <LinearGradient
         colors={['#8B5CF6', '#7C3AED']}
         start={{ x: 0, y: 0 }}
@@ -920,327 +924,293 @@ const ProfileModal = ({ user, visible, onClose }) => (
             justifyContent: "center",
           }}
         >
-          <Text style={{ color: "white", fontSize: scaleSize(14), fontFamily: Fonts.GeneralSans.Regular }}>Message</Text>
+          <Text style={{
+            color: "white",
+            fontSize: scaleSize(14),
+            fontFamily: Fonts.GeneralSans.Regular
+          }}>Message</Text>
         </TouchableOpacity>
       </LinearGradient>
     </TouchableOpacity>
   );
 
+  // Add refresh functionality
+  const handleRefresh = useCallback(() => {
+    setLoading(true);
+    loadRecommendations();
+  }, [currentUser?.id]);
+
+  const toggleTheme = () => {
+    setIsDarkMode(!isDarkMode);
+  };
   return (
     <ThemeContext.Provider value={{ isDarkMode, toggleTheme }}>
-    <View style={{ flex: 1 }}>
-      {/* Base dark background with purple tones */}
-      <LinearGradient 
-        colors={['#0a0a0a', '#1a1a2e', '#16213e', '#0f0f23']} 
-        style={{ 
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-        }}
-      />
-      
-      {/* Purple gradient overlays - inspired by your image */}
-      <LinearGradient
-        colors={['rgba(139, 69, 197, 0.15)', 'transparent', 'rgba(67, 56, 202, 0.2)']}
-        style={{
-          position: 'absolute',
-          top: -100,
-          left: -50,
-          width: screenWidth * 1.5,
-          height: screenHeight * 0.7,
-          borderRadius: screenWidth,
-          transform: [{ rotate: '12deg' }],
-        }}
-      />
-      
-      <LinearGradient
-        colors={['transparent', 'rgba(124, 58, 237, 0.12)', 'rgba(168, 85, 247, 0.08)']}
-        style={{
-          position: 'absolute',
-          top: screenHeight * 0.3,
-          right: -80,
-          width: screenWidth * 1.3,
-          height: screenHeight * 0.6,
-          borderRadius: screenWidth,
-          transform: [{ rotate: '-18deg' }],
-        }}
-      />
-
-      <LinearGradient
-        colors={['rgba(99, 102, 241, 0.1)', 'transparent', 'rgba(147, 51, 234, 0.15)']}
-        style={{
-          position: 'absolute',
-          bottom: -120,
-          left: -60,
-          width: screenWidth * 1.4,
-          height: screenHeight * 0.5,
-          borderRadius: screenWidth,
-          transform: [{ rotate: '25deg' }],
-        }}
-      />
-
-      {/* Subtle center accent gradient */}
-      <LinearGradient
-        colors={['transparent', 'rgba(79, 70, 229, 0.06)', 'transparent']}
-        style={{
-          position: 'absolute',
-          top: screenHeight * 0.15,
-          left: 0,
-          right: 0,
-          height: screenHeight * 0.3,
-        }}
-      />
-
-      {/* BlurView above gradients, below main content */}
-      <BlurView
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 10,
-        }}
-        intensity={40}
-        tint="dark"
-      />
-
-      {/* Main content */}
-      <SafeAreaView style={{ flex: 1, marginBottom: 30, zIndex: 20 }}>
-        <StatusBar 
-                 backgroundColor="#000000"
-                 barStyle="light-content"
-               />
-
-      {/* Header Section */}
-      <View
-        style={{
-          backgroundColor: theme.surface,
-          paddingHorizontal: 20,
-          paddingVertical: 20,
-          borderBottomWidth: 1,
-          borderBottomColor: theme.border,
-          shadowColor: theme.cardShadow,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 1,
-          shadowRadius: 4,
-          elevation: 2,
-        }}
-      >  
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <Text style={{ fontSize: 24, color: theme.text, fontFamily: Fonts.GeneralSans.Bold }}>
-            Connect with People
-          </Text>
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <TouchableOpacity
-              onPress={() => setViewMode((prev) => (prev === "grid" ? "list" : "grid"))}
-              style={{ 
-                backgroundColor: theme.background, 
-                padding: 10, 
-                borderRadius: 12,
-                shadowColor: theme.cardShadow,
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 1,
-                shadowRadius: 4,
-                elevation: 2,
-              }}
-            >
-              <Feather name={viewMode === "grid" ? "list" : "grid"} size={20} color={theme.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setFilterModalVisible(true)}
-              style={{ 
-                backgroundColor: theme.background, 
-                padding: 10, 
-                borderRadius: 12,
-                shadowColor: theme.cardShadow,
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 1,
-                shadowRadius: 4,
-                elevation: 2,
-              }}
-            > 
-              <Feather name="filter" size={20} color={theme.primary} />
-            </TouchableOpacity>
-            {/* Skip/Close Button */}
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={{ 
-                backgroundColor: theme.background, 
-                padding: 10, 
-                borderRadius: 12,
-                shadowColor: theme.cardShadow,
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 1,
-                shadowRadius: 4,
-                elevation: 2,
-              }}
-            > 
-              <Ionicons name="close" size={20} color={theme.textSecondary} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Search Bar */}
-        <View
+      <View style={{ flex: 1 }}>
+        <LinearGradient
+          colors={['#0a0a0a', '#1a1a2e', '#16213e', '#0f0f23']}
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            backgroundColor: theme.background,
-            borderRadius: 14,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-            marginBottom: 12,
-            borderWidth: 1,
-            borderColor: theme.border,
-            shadowColor: theme.cardShadow,
-            shadowOffset: { width: 0, height: 1 },
-            shadowOpacity: 1,
-            shadowRadius: 2,
-            elevation: 1,
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
           }}
-        >
-          <Ionicons name="search" size={20} color={theme.textSecondary} />
-          <TextInput
-            style={{ flex: 1, color: theme.text, marginLeft: 12, fontSize: 16,fontFamily: Fonts.GeneralSans.Medium }}
-            placeholder="Search by name..."
-            placeholderTextColor={theme.textSecondary}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-        </View>
-
-        <Text style={{ color: theme.textSecondary, fontSize: 14, fontFamily: Fonts.GeneralSans.Medium }}>
-          {filteredUsers.length} of {totalConnections} people available
-        </Text>
-      </View>
-
-      {/* User Cards - Grid or List View */}
-      <ScrollView 
-        style={{ flex: 1, backgroundColor: theme.background }}
-        contentContainerStyle={{ padding: 12 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {filteredUsers.length === 0 ? (
-          <View style={{
-            flex: 1,
-            alignItems: 'center',
-            justifyContent: 'center',
-            paddingVertical: 60,
-            paddingHorizontal: 40,
-          }}>
-            <LinearGradient
-              colors={['#8B5CF6', '#7C3AED']}
-              style={{
-                width: 80,
-                height: 80,
-                borderRadius: 40,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 24,
-              }}
-            >
-              <Ionicons name="people-outline" size={40} color="white" />
-            </LinearGradient>
-            
-            <Text style={{
-              fontSize: 24,
-              fontFamily: Fonts.GeneralSans.Bold,
-              color: theme.text,
-              textAlign: 'center',
-              marginBottom: 12,
-            }}>
-              No Users Found
-            </Text>
-            
-            <Text style={{
-              fontSize: 16,
-              color: theme.textSecondary,
-              textAlign: 'center',
-              lineHeight: 24,
-              fontFamily: Fonts.GeneralSans.Regular,
-              marginBottom: 20,
-            }}>
-              Please share with your friends and engage with them to build your network!
-            </Text>
-            
-            {/* <TouchableOpacity
-              onPress={async () => {
-                try {
-                  const appName = "SocialZ";
-                  const appDescription = "Your ultimate student networking platform!";
-                  const playStoreLink = "https://play.google.com/store/apps/details?id=com.vinoothna.mycareerpath";
-                 
-                  const shareMessage = `${appDescription}\n\n📱 Download ${appName}:\nAndroid: ${playStoreLink}\niOS: ${appStoreLink}\n\n#SocialZ #StudentNetworking #CollegeLife`;
-                  await Share.share({
-                    title: `Join me on ${appName}!`,
-                    message: shareMessage,
-                    url: playStoreLink,
-                  });
-                } catch (error) {
-                  Alert.alert('Error', 'Failed to share the app.');
-                }
-              }}
-              style={{
-                backgroundColor: theme.primary,
-                paddingHorizontal: 24,
-                paddingVertical: 12,
-                borderRadius: 25,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <Ionicons name="share-outline" size={20} color="white" />
-              <Text style={{
-                color: 'white',
-                fontSize: 16,
-                fontFamily: Fonts.GeneralSans.Semibold,
-              }}>
-                Share App
+        />
+        <LinearGradient
+          colors={['rgba(139, 69, 197, 0.15)', 'transparent', 'rgba(67, 56, 202, 0.2)']}
+          style={{
+            position: 'absolute',
+            top: -100,
+            left: -50,
+            width: screenWidth * 1.5,
+            height: screenHeight * 0.7,
+            borderRadius: screenWidth,
+            transform: [{ rotate: '12deg' }],
+          }}
+        />
+        <LinearGradient
+          colors={['transparent', 'rgba(124, 58, 237, 0.12)', 'rgba(168, 85, 247, 0.08)']}
+          style={{
+            position: 'absolute',
+            top: screenHeight * 0.3,
+            right: -80,
+            width: screenWidth * 1.3,
+            height: screenHeight * 0.6,
+            borderRadius: screenWidth,
+            transform: [{ rotate: '-18deg' }],
+          }}
+        />
+        <LinearGradient
+          colors={['rgba(99, 102, 241, 0.1)', 'transparent', 'rgba(147, 51, 234, 0.15)']}
+          style={{
+            position: 'absolute',
+            bottom: -120,
+            left: -60,
+            width: screenWidth * 1.4,
+            height: screenHeight * 0.5,
+            borderRadius: screenWidth,
+            transform: [{ rotate: '25deg' }],
+          }}
+        />
+        <LinearGradient
+          colors={['transparent', 'rgba(79, 70, 229, 0.06)', 'transparent']}
+          style={{
+            position: 'absolute',
+            top: screenHeight * 0.15,
+            left: 0,
+            right: 0,
+            height: screenHeight * 0.3,
+          }}
+        />
+        <BlurView
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 10,
+          }}
+          intensity={40}
+          tint="dark"
+        />
+        <SafeAreaView style={{ flex: 1, marginBottom: 30, zIndex: 20 }}>
+          <StatusBar backgroundColor="#000000" barStyle="light-content" />
+          <View
+            style={{
+              backgroundColor: theme.surface,
+              paddingHorizontal: 20,
+              paddingVertical: 20,
+              borderBottomWidth: 1,
+                            borderBottomColor: theme.border,
+              zIndex: 30,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+              <Text style={{ fontSize: scaleSize(24), fontFamily: Fonts.GeneralSans.Bold, color: theme.text }}>
+                Connect
               </Text>
-            </TouchableOpacity> */}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <TouchableOpacity
+                  onPress={() => setFilterModalVisible(true)}
+                  style={{
+                    padding: 8,
+                    borderRadius: 12,
+                    backgroundColor: `${theme.primary}15`,
+                  }}
+                >
+                  <Ionicons name="filter" size={scaleSize(20)} color={theme.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
+                  style={{
+                    padding: 8,
+                    borderRadius: 12,
+                    backgroundColor: `${theme.primary}15`,
+                  }}
+                >
+                  <Ionicons
+                    name={viewMode === "grid" ? "list" : "grid"}
+                    size={scaleSize(20)}
+                    color={theme.primary}
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+            <View style={{
+              flexDirection: "row",
+              alignItems: "center",
+              backgroundColor: theme.background,
+              borderRadius: 12,
+              paddingHorizontal: 16,
+              paddingVertical: 8,
+              borderWidth: 1,
+              borderColor: theme.border,
+            }}>
+              <Ionicons name="search" size={scaleSize(20)} color={theme.textSecondary} />
+              <TextInput
+                placeholder="Search connections..."
+                placeholderTextColor={theme.textSecondary}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                style={{
+                  flex: 1,
+                  marginLeft: 12,
+                  color: theme.text,
+                  fontSize: scaleSize(16),
+                  fontFamily: Fonts.GeneralSans.Regular,
+                }}
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery("")}>
+                  <Ionicons name="close-circle" size={scaleSize(20)} color={theme.textSecondary} />
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
-        ) : (
-          <>
-            {viewMode === "grid" ? (
-              <View style={{ 
-                flexDirection: "row", 
-                flexWrap: "wrap", 
-                justifyContent: "space-between",
-              }}>
-                {filteredUsers.map(user => renderGridItem(user))}
-              </View>
-            ) : (
-              <View>
-                {filteredUsers.map(user => renderListItem(user))}
-              </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 12 }}>
+            <Text style={{ fontSize: scaleSize(14), color: theme.textSecondary, fontFamily: Fonts.GeneralSans.Medium }}>
+              {filteredUsers.length} {filteredUsers.length === 1 ? 'connection' : 'connections'} found
+            </Text>
+            {(selectedBranch || selectedInterests.length > 0) && (
+              <TouchableOpacity
+                onPress={() => {
+                  setSelectedBranch("");
+                  setSelectedInterests([]);
+                }}
+                style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+              >
+                <Text style={{ fontSize: scaleSize(14), color: theme.primary, fontFamily: Fonts.GeneralSans.Medium }}>
+                  Clear filters
+                </Text>
+                <Ionicons name="close" size={scaleSize(16)} color={theme.primary} />
+              </TouchableOpacity>
             )}
-          </>
-        )}
-        
-        {/* Bottom Spacing */}
-        <View style={{ height: 20 }} />
-      </ScrollView>
+          </View>
 
-      {/* Modals */}
-      <FilterModal visible={isFilterModalVisible} onClose={() => setFilterModalVisible(false)} />
-      <ProfileModal
-        user={selectedUser}
-        visible={isProfileModalVisible}
-        onClose={() => {
-          setProfileModalVisible(false);
-          setSelectedUser(null);
-        }}
-      />
+          {loading ? (
+            <ScrollView
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingTop: 16,
+              }}
+              refreshControl={
+                <RefreshControl refreshing={loading} onRefresh={handleRefresh} tintColor={theme.primary} />
+              }
+            >
+              {viewMode === "grid" ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+                  {[1, 2, 3, 4, 5, 6].map((item) => (
+                    <SkeletonCard key={item} viewMode="grid" />
+                  ))}
+                </View>
+              ) : (
+                <View>
+                  {[1, 2, 3, 4, 5, 6].map((item) => (
+                    <SkeletonCard key={item} viewMode="list" />
+                  ))}
+                </View>
+              )}
+            </ScrollView>
+          ) : filteredUsers.length === 0 ? (
+            <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }}>
+              <Ionicons name="people-outline" size={scaleSize(64)} color={theme.textSecondary} />
+              <Text style={{
+                fontSize: scaleSize(18),
+                color: theme.text,
+                fontFamily: Fonts.GeneralSans.Medium,
+                marginTop: 16,
+                textAlign: "center"
+              }}>
+                No connections found
+              </Text>
+              <Text style={{
+                fontSize: scaleSize(14),
+                color: theme.textSecondary,
+                fontFamily: Fonts.GeneralSans.Regular,
+                marginTop: 8,
+                textAlign: "center"
+              }}>
+                {searchQuery || selectedBranch || selectedInterests.length > 0
+                  ? "Try adjusting your search or filters"
+                  : "Check back later for new connections"}
+              </Text>
+              <TouchableOpacity
+                onPress={handleRefresh}
+                style={{
+                  marginTop: 20,
+                  paddingHorizontal: 20,
+                  paddingVertical: 12,
+                  backgroundColor: theme.primary,
+                  borderRadius: 12,
+                }}
+              >
+                <Text style={{
+                  color: theme.background,
+                  fontSize: scaleSize(16),
+                  fontFamily: Fonts.GeneralSans.Medium,
+                }}>
+                  Refresh
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <ScrollView
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingTop: 16,
+                paddingBottom: 100,
+              }}
+              refreshControl={
+                <RefreshControl refreshing={loading} onRefresh={handleRefresh} tintColor={theme.primary} />
+              }
+              showsVerticalScrollIndicator={false}
+            >
+              {viewMode === "grid" ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+                  {filteredUsers.map((user) => renderGridItem(user))}
+                </View>
+              ) : (
+                <View>
+                  {filteredUsers.map((user) => renderListItem(user))}
+                </View>
+              )}
+            </ScrollView>
+          )}
         </SafeAreaView>
-    </View>
+
+        <FilterModal
+          visible={isFilterModalVisible}
+          onClose={() => setFilterModalVisible(false)}
+        />
+
+        <ProfileModal
+          user={selectedUser}
+          visible={isProfileModalVisible}
+          onClose={() => setProfileModalVisible(false)}
+        />
+      </View>
     </ThemeContext.Provider>
-
   );
-};
-
-
-// Follow
+}

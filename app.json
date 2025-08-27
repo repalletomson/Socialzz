@@ -65,6 +65,7 @@
           "cameraPermission": "The app accesses your camera to let you share photos with your friends."
         }
       ],
+      ["./app.plugin.js"],
       "expo-font",
       "expo-secure-store",
       "@react-native-google-signin/google-signin",

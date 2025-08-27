@@ -377,7 +377,7 @@ export default function CreatePost() {
         )}
 
         {/* Hot Posts Section */}
-        {hotPosts.length > 0 && (
+        {/* {hotPosts.length > 0 && (
           <View style={{ padding: 16 }}>
             <Text style={{ color: COLORS.text, fontWeight: 'bold', fontSize: 16, marginBottom: 8 }}>Top Post From Yesterday</Text>
             <TouchableOpacity style={{ borderRadius: 8, overflow: 'hidden' }}>
@@ -393,7 +393,7 @@ export default function CreatePost() {
               </LinearGradient>
             </TouchableOpacity>
           </View>
-        )}
+        )} */}
       </ScrollView>
 
       {/* Bottom Bar with Image Picker and Anonymous Toggle */}
